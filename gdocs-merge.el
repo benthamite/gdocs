@@ -27,17 +27,20 @@
 (defface gdocs-merge-local-face
   '((((background light)) :background "#e6ffe6")
     (((background dark))  :background "#1a3a1a"))
-  "Face for local changes in merge view.")
+  "Face for local changes in merge view."
+  :group 'gdocs)
 
 (defface gdocs-merge-remote-face
   '((((background light)) :background "#ffe6e6")
     (((background dark))  :background "#3a1a1a"))
-  "Face for remote changes in merge view.")
+  "Face for remote changes in merge view."
+  :group 'gdocs)
 
 (defface gdocs-merge-resolved-face
   '((((background light)) :background "#e6e6ff")
     (((background dark))  :background "#1a1a3a"))
-  "Face for resolved hunks in merge view.")
+  "Face for resolved hunks in merge view."
+  :group 'gdocs)
 
 ;;;; Constants
 
