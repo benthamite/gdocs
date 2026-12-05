@@ -1,14 +1,19 @@
 EMACS ?= emacs
-ELPACA_REPOS := $(dir $(CURDIR))
+# Dependencies are sibling directories of the main checkout.  In a linked
+# git worktree that is the checkout the worktree belongs to, not the
+# worktree's own parent.  Override with `make DEPS_DIR=/path/`.
+GIT_COMMON_DIR := $(shell git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+CHECKOUT_DIR := $(if $(GIT_COMMON_DIR),$(patsubst %/,%,$(dir $(GIT_COMMON_DIR))),$(CURDIR))
+DEPS_DIR ?= $(dir $(CHECKOUT_DIR))
 LOAD_PATH := -L $(CURDIR) -L test \
-             -L $(ELPACA_REPOS)plz \
-             -L $(ELPACA_REPOS)dash \
-             -L $(ELPACA_REPOS)s \
-             -L $(ELPACA_REPOS)compat \
-             -L $(ELPACA_REPOS)transient/lisp \
-             -L $(ELPACA_REPOS)cond-let \
-             -L $(ELPACA_REPOS)seq \
-             -L $(ELPACA_REPOS)llama
+             -L $(DEPS_DIR)plz \
+             -L $(DEPS_DIR)dash \
+             -L $(DEPS_DIR)s \
+             -L $(DEPS_DIR)compat \
+             -L $(DEPS_DIR)transient/lisp \
+             -L $(DEPS_DIR)cond-let \
+             -L $(DEPS_DIR)seq \
+             -L $(DEPS_DIR)llama
 
 TEST_FILES = \
   test/gdocs-test-helpers.el \
@@ -27,12 +32,14 @@ SRC_FILES := $(wildcard gdocs*.el)
 
 .PHONY: test test-verbose compile clean
 
+# plz.el's macros read `byte-compile-current-buffer' at expansion time,
+# and a batch Emacs 31 does not load bytecomp before loading plz from source.
 test:
-	$(EMACS) -Q --batch $(LOAD_PATH) -l ert $(LOAD_TESTS) \
+	$(EMACS) -Q --batch $(LOAD_PATH) -l bytecomp -l ert $(LOAD_TESTS) \
 	  -f ert-run-tests-batch-and-exit
 
 test-verbose:
-	$(EMACS) -Q --batch $(LOAD_PATH) -l ert $(LOAD_TESTS) \
+	$(EMACS) -Q --batch $(LOAD_PATH) -l bytecomp -l ert $(LOAD_TESTS) \
 	  --eval '(ert-run-tests-batch-and-exit t)'
 
 compile:
