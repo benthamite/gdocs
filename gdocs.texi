@@ -57,6 +57,7 @@ User options
 
 * Account configuration::
 * Sync behavior::
+* Debugging pushes::
 * File storage::
 * Org tagging::
 * Cross-document link resolution::
@@ -269,6 +270,7 @@ The development repository is on @uref{https://github.com/benthamite/gdocs, GitH
 @menu
 * Account configuration::
 * Sync behavior::
+* Debugging pushes::
 * File storage::
 * Org tagging::
 * Cross-document link resolution::
@@ -458,6 +460,28 @@ The default value is @code{t}.  Set this to @code{nil} if you never use Google
 Docs comments and want to skip the extra API call on each push.  This
 option works with both manual pushes and auto-push-on-save
 (@ref{Comment-aware push, , Comment-aware push}).
+
+@node Debugging pushes
+@section Debugging pushes
+
+@vindex gdocs-api-debug-batch-update-file
+The user option @code{gdocs-api-debug-batch-update-file} names a file to
+which the payload of the most recent @code{batchUpdate} request is written
+as JSON@comma{} just before the request is sent.  Each push overwrites it.
+
+@vindex gdocs-api-debug-batch-update-history-directory
+The user option @code{gdocs-api-debug-batch-update-history-directory} names
+a directory that receives one JSON file per @code{batchUpdate} request@comma{} so
+that the whole sequence of requests behind a faulty push can be
+inspected afterwards.
+
+Both default to @code{nil}@comma{} which records nothing.  A recorded payload holds
+the document ID@comma{} the number and kinds of requests@comma{} and the requests
+themselves@comma{} which include the text being inserted: the files contain
+document content.  They never contain OAuth tokens or other
+credentials.  New files and the history directory are created readable
+by their owner only.  Nothing prunes the history directory@comma{} so enable
+it only while debugging and delete the files afterwards.
 
 @node File storage
 @section File storage
@@ -829,6 +853,12 @@ deletions@comma{} style changes) are applied to Google Docs.  The REQUESTS
 argument is a list of request alists as specified by the Google Docs
 API@.  This function is called by both the incremental diff engine and
 full replacement paths.
+
+Before sending@comma{} @code{gdocs-api-batch-update} checks the requests locally
+and rejects a @code{deleteContentRange} whose range is empty@comma{} which Google
+would refuse along with the rest of the batch.  The failure is reported
+like any other API error: through ON-ERROR when one is given@comma{} and by
+signaling otherwise.
 
 The function @code{gdocs-api-create-document} creates a new empty Google
 Docs document with a given title.  The callback receives the response

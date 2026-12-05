@@ -46,50 +46,32 @@
 (defconst gdocs-api--retryable-statuses '(429 500 503)
   "HTTP status codes that trigger a retry with backoff.")
 
-;;;; Public API — Google Docs
+;;;; User options
 
-(defvar gdocs-api-debug-batch-update-file nil
+(defcustom gdocs-api-debug-batch-update-file nil
   "File where the last Docs batchUpdate payload is written for debugging.
-When nil, the latest batchUpdate payload is not recorded.")
+When nil, the latest batchUpdate payload is not recorded.  The
+payload holds the document ID and the full text of every request,
+so the file contains document content; it never holds OAuth
+tokens.  The file is created readable by its owner only."
+  :type '(choice (const :tag "Do not record" nil) file)
+  :group 'gdocs)
 
-(defvar gdocs-api-debug-batch-update-history-directory nil
+(defcustom gdocs-api-debug-batch-update-history-directory nil
   "Directory where all Docs batchUpdate payloads are written for debugging.
-When nil, batchUpdate payload history is not recorded.")
+When nil, batchUpdate payload history is not recorded.  Each
+batchUpdate adds one JSON file holding the document ID and the
+full text of every request, so the files contain document
+content; they never hold OAuth tokens.  Nothing prunes the
+directory: enable this only while debugging and delete the files
+afterwards."
+  :type '(choice (const :tag "Do not record" nil) directory)
+  :group 'gdocs)
 
 (defvar gdocs-api--debug-batch-update-sequence 0
   "Monotonic sequence number for debug batchUpdate history files.")
 
-(defun gdocs-api--batch-update-debug-payload (document-id requests)
-  "Return debug payload for DOCUMENT-ID and REQUESTS."
-  `((documentId . ,document-id)
-    (requestCount . ,(length requests))
-    (requestKinds . ,(vconcat
-                      (mapcar (lambda (request)
-                                (symbol-name (caar request)))
-                              requests)))
-    (requests . ,requests)))
-
-(defun gdocs-api--record-batch-update-history (payload)
-  "Record batchUpdate PAYLOAD in the history directory."
-  (when gdocs-api-debug-batch-update-history-directory
-    (make-directory gdocs-api-debug-batch-update-history-directory t)
-    (setq gdocs-api--debug-batch-update-sequence
-          (1+ gdocs-api--debug-batch-update-sequence))
-    (let ((file (expand-file-name
-                 (format "%s-%03d.json"
-                         (format-time-string "%Y%m%dT%H%M%S%3N")
-                         gdocs-api--debug-batch-update-sequence)
-                 gdocs-api-debug-batch-update-history-directory)))
-      (with-temp-file file
-        (insert (json-encode payload))))))
-
-(defun gdocs-api--record-batch-update (document-id requests)
-  "Record DOCUMENT-ID and REQUESTS for post-mortem debugging."
-  (let ((payload (gdocs-api--batch-update-debug-payload document-id requests)))
-    (when gdocs-api-debug-batch-update-file
-      (with-temp-file gdocs-api-debug-batch-update-file
-        (insert (json-encode payload))))
-    (gdocs-api--record-batch-update-history payload)))
+;;;; Public API — Google Docs
 
 (defun gdocs-api-get-document (document-id callback &optional account on-error)
   "Fetch a Google Docs document by DOCUMENT-ID.
@@ -128,14 +110,62 @@ the parsed JSON response.  ACCOUNT is an optional account name.
 ON-ERROR, if non-nil, is called with the error condition instead
 of signaling; use this to clean up async state on failure."
   (gdocs-api--record-batch-update document-id requests)
-  (gdocs-api--validate-batch-requests requests)
-  (gdocs-api--request 'post
-                      (concat gdocs-api--docs-base-url
-                              "/" document-id ":batchUpdate")
-                      callback
-                      :account account
-                      :body (json-encode `((requests . ,requests)))
-                      :on-error on-error))
+  (when (gdocs-api--batch-requests-valid-p requests on-error)
+    (gdocs-api--request 'post
+                        (concat gdocs-api--docs-base-url
+                                "/" document-id ":batchUpdate")
+                        callback
+                        :account account
+                        :body (json-encode `((requests . ,requests)))
+                        :on-error on-error)))
+
+(defun gdocs-api--batch-requests-valid-p (requests on-error)
+  "Return non-nil when REQUESTS pass local validation.
+When they do not, call ON-ERROR with the error condition and
+return nil; if ON-ERROR is nil, signal the error instead."
+  (condition-case err
+      (progn (gdocs-api--validate-batch-requests requests) t)
+    (error (if on-error
+               (progn (funcall on-error err) nil)
+             (signal (car err) (cdr err))))))
+
+(defun gdocs-api--record-batch-update (document-id requests)
+  "Record DOCUMENT-ID and REQUESTS for post-mortem debugging."
+  (let ((payload (gdocs-api--batch-update-debug-payload document-id requests)))
+    (when gdocs-api-debug-batch-update-file
+      (gdocs-api--write-debug-file gdocs-api-debug-batch-update-file payload))
+    (gdocs-api--record-batch-update-history payload)))
+
+(defun gdocs-api--batch-update-debug-payload (document-id requests)
+  "Return debug payload for DOCUMENT-ID and REQUESTS."
+  `((documentId . ,document-id)
+    (requestCount . ,(length requests))
+    (requestKinds . ,(vconcat
+                      (mapcar (lambda (request)
+                                (symbol-name (caar request)))
+                              requests)))
+    (requests . ,requests)))
+
+(defun gdocs-api--record-batch-update-history (payload)
+  "Record batchUpdate PAYLOAD in the history directory."
+  (when gdocs-api-debug-batch-update-history-directory
+    (with-file-modes #o700
+      (make-directory gdocs-api-debug-batch-update-history-directory t))
+    (setq gdocs-api--debug-batch-update-sequence
+          (1+ gdocs-api--debug-batch-update-sequence))
+    (gdocs-api--write-debug-file
+     (expand-file-name
+      (format "%s-%03d.json"
+              (format-time-string "%Y%m%dT%H%M%S%3N")
+              gdocs-api--debug-batch-update-sequence)
+      gdocs-api-debug-batch-update-history-directory)
+     payload)))
+
+(defun gdocs-api--write-debug-file (file payload)
+  "Write PAYLOAD as JSON to FILE, readable by its owner only."
+  (with-file-modes #o600
+    (with-temp-file file
+      (insert (json-encode payload)))))
 
 (defun gdocs-api-create-document (title callback &optional account)
   "Create a new Google Docs document with TITLE.

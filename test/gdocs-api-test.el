@@ -74,6 +74,68 @@
     '(((deleteContentRange
         . ((range . ((startIndex . 4) (endIndex . 5))))))))))
 
+;; A validation failure must reach ON-ERROR, as every other failure of
+;; an API call does, and must not send the request.
+(ert-deftest gdocs-api-test-batch-update-reports-invalid-request-to-on-error ()
+  "An invalid batch reaches ON-ERROR and no request is sent."
+  (let ((sent nil)
+        (reported nil))
+    (cl-letf (((symbol-function 'gdocs-api--request)
+               (lambda (&rest _) (setq sent t))))
+      (gdocs-api-batch-update
+       "doc-1"
+       '(((deleteContentRange
+           . ((range . ((startIndex . 4) (endIndex . 4)))))))
+       #'ignore nil
+       (lambda (err) (setq reported err))))
+    (should-not sent)
+    (should (eq (car reported) 'error))))
+
+(ert-deftest gdocs-api-test-batch-update-signals-invalid-request-without-on-error ()
+  "Without ON-ERROR, an invalid batch signals and no request is sent."
+  (let ((sent nil))
+    (cl-letf (((symbol-function 'gdocs-api--request)
+               (lambda (&rest _) (setq sent t))))
+      (should-error
+       (gdocs-api-batch-update
+        "doc-1"
+        '(((deleteContentRange
+            . ((range . ((startIndex . 4) (endIndex . 4)))))))
+        #'ignore)))
+    (should-not sent)))
+
+(ert-deftest gdocs-api-test-batch-update-sends-valid-request ()
+  "A valid batch is sent."
+  (let ((sent nil))
+    (cl-letf (((symbol-function 'gdocs-api--request)
+               (lambda (&rest _) (setq sent t))))
+      (gdocs-api-batch-update
+       "doc-1"
+       '(((deleteContentRange
+           . ((range . ((startIndex . 4) (endIndex . 5)))))))
+       #'ignore))
+    (should sent)))
+
+(ert-deftest gdocs-api-test-debug-history-files-are-private ()
+  "Debug history files hold document content, so only the owner reads them."
+  (let* ((parent (make-temp-file "gdocs-batch-history" t))
+         (gdocs-api-debug-batch-update-file nil)
+         (gdocs-api-debug-batch-update-history-directory
+          (expand-file-name "history" parent))
+         (gdocs-api--debug-batch-update-sequence 0))
+    (unwind-protect
+        (progn
+          (gdocs-api--record-batch-update
+           "doc-1" '(((insertText . ((text . "x")
+                                      (location . ((index . 1))))))))
+          (should (= #o700 (file-modes
+                            gdocs-api-debug-batch-update-history-directory)))
+          (dolist (file (directory-files
+                         gdocs-api-debug-batch-update-history-directory
+                         t "\\.json\\'"))
+            (should (= #o600 (file-modes file)))))
+      (delete-directory parent t))))
+
 ;;;; Header building
 
 (ert-deftest gdocs-api-test-build-headers-get-request ()

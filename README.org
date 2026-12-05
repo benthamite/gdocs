@@ -276,6 +276,30 @@ Docs comments and want to skip the extra API call on each push.  This
 option works with both manual pushes and auto-push-on-save
 ([[#h:comment-aware-push][Comment-aware push]]).
 
+** Debugging pushes
+:PROPERTIES:
+:CUSTOM_ID: h:debugging-pushes
+:END:
+
+#+vindex: gdocs-api-debug-batch-update-file
+The user option ~gdocs-api-debug-batch-update-file~ names a file to
+which the payload of the most recent ~batchUpdate~ request is written
+as JSON, just before the request is sent.  Each push overwrites it.
+
+#+vindex: gdocs-api-debug-batch-update-history-directory
+The user option ~gdocs-api-debug-batch-update-history-directory~ names
+a directory that receives one JSON file per ~batchUpdate~ request, so
+that the whole sequence of requests behind a faulty push can be
+inspected afterwards.
+
+Both default to ~nil~, which records nothing.  A recorded payload holds
+the document ID, the number and kinds of requests, and the requests
+themselves, which include the text being inserted: the files contain
+document content.  They never contain OAuth tokens or other
+credentials.  New files and the history directory are created readable
+by their owner only.  Nothing prunes the history directory, so enable
+it only while debugging and delete the files afterwards.
+
 ** File storage
 :PROPERTIES:
 :CUSTOM_ID: h:file-storage
@@ -636,6 +660,12 @@ deletions, style changes) are applied to Google Docs.  The REQUESTS
 argument is a list of request alists as specified by the Google Docs
 API.  This function is called by both the incremental diff engine and
 full replacement paths.
+
+Before sending, ~gdocs-api-batch-update~ checks the requests locally
+and rejects a ~deleteContentRange~ whose range is empty, which Google
+would refuse along with the rest of the batch.  The failure is reported
+like any other API error: through ON-ERROR when one is given, and by
+signaling otherwise.
 
 The function ~gdocs-api-create-document~ creates a new empty Google
 Docs document with a given title.  The callback receives the response
